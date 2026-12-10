@@ -1,0 +1,370 @@
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{amssymb}   
+\usepackage{amsthm} 
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{subcaption}
+
+
+\title{Pure Premium Regression with a Tweedie GLM}
+\author{Evan Farnsworth}
+\date{\today}
+
+
+\begin{document}
+\bibliographystyle{plain}
+\maketitle
+
+\begin{abstract}
+    
+\end{abstract}
+
+\section*{Introduction}
+
+The question of optimally pricing an insurance plan is difficult to answer. We effectively are asking to predict the future with a limited amount of information available. However, through a subset of the data that insurance companies collect on their customers, it should be somewhat possible to make an educated guess on the future that an insured may have.
+
+But how do we quantify the future that a customer may have? Many insurance companies use pure premium as a metric. Pure premium is a measure of how much cost a customer incurs over the length of the policy's exposure period. This is typically a good measure because it sets all claims on the same scale, thus making it possible for a model to fit the data. 
+
+Many insurance policies have zero losses, but policies with losses tend to be positively right-skewed. Typically, Poisson and Gamma distributions are used to model claim frequency and claim severity separately, but using a special distribution known as the Tweedie distribution, both claim frequency and severity can be modeled jointly. This allows for the direct estimation of pure premium, leading to the central question of this project. Can we model pure premium using a Tweedie distribution and perform inference on the parameters? We also seek to determine if this approach is more accurate than a Multiple Linear Regression approach. 
+
+\section*{Data}
+
+For this project, the French Motor Third Party Liability dataset is used \cite{casdatasets}. Each observational unit is a single insurance policy recorded under the lifetime of the data collection, being 2011 to 2013. Most policies are under a year in length, with a few that are longer. The data is anonymized, and the source is an unknown French private insurer. 
+
+There are a total of 677,991 insurance policies recorded. The data is split into two sections, freMTPL2freq being risk factors and freMTPL2sev being claims associated with the policies in freMTPL2freq. The risk factors associated with an individual insurance policy and the severity variables are in the tables below.
+
+\begin{table}[H]
+    \centering
+    \caption{Policy Level Variables}
+    \begin{tabular}{ll}
+        \hline
+        \textbf{Variable} & \textbf{Description} \\
+        \hline
+        IDpol & The policy ID \\
+        ClaimNb & The number of claims observed during the period \\
+        Exposure & The length of the observed policy in years \\
+        VehPower & Ordinal value of the vehicle's horsepower \\
+        VehAge & Integer age of the vehicle \\
+        DrivAge & Integer age of driver \\
+        BonusMalus & The "favor" a customer has \\
+        VehBrand & Vehicle brand \\
+        VehGas & The type of fuel the vehicle uses \\
+        Area & Ordinal value of the population density where the customer lives \\
+        Density & Number of inhabitants per square kilometer where the customer lives \\
+        Region & The region in France where the customer lives \\
+        \hline
+        \end{tabular}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \caption{Claim Severity Variables}
+    \begin{tabular}{ll}
+        \hline
+        \textbf{Variable} & \textbf{Description} \\
+        \hline
+        IDpol & The policy ID \\
+        ClaimAmount & The cost of a claim \\
+        \hline
+        \end{tabular}
+\end{table}
+
+
+The \texttt{IDpol} variable links the two datasets together. There can be more than one claim in freMTPL2sev per policy.
+
+To prepare the data, the claims are first capped at 100,000. This is done to prevent large outliers, but still allow policies to contribute to the modeling. 100,000 was specifically chosen because it is the 99.99th percentile of the claim amounts as suggested by \cite{goldburd2020glm}. Then, the claims for each policy ID are summed and combined with the risk factors from freMTPL2freq. Because the data does not directly provide the pure premium, it must be calculated from the existing observations. Pure premium for an individual policy is calculated as:
+
+\[
+    \text{Pure Premium} = \frac{\sum\text{Claim Amounts}}{\text{Exposure}}
+\]
+
+\noindent If there are no claims for a policy, the pure premium is zero, regardless of the exposure. Finally, the data is randomly partitioned into a train-test split, being 80\% and 20\%, respectively. 
+
+\section*{Methods}
+
+\subsection*{Modeling}
+
+For this project, we use the GLM framework with the assumed distribution of pure premiums being Poisson distributed Gammas \cite{tweedie_distribution}. This assumption is made because the frequency of claims can be shown to be distributed as Poisson, while the severity of claims can be empirically shown to be distributed as Gamma \cite{goldburd2020glm}. This mixture distribution is perfectly described by a special parameterization of the Tweedie distribution. It is important to note that in using the Tweedie distribution, we assume that a positive increase in claim frequency also indicates a positive increase in claim severity.
+
+The Tweedie distribution is a special case of the exponential dispersion family of models, meaning that the mean and variance of the distribution are
+
+\[
+    E[Y] = \mu, ~~~ Var[Y] = \phi\mu^p
+\]
+
+The power parameter $p$ in the Tweedie distribution can be used to change the shape of the distribution. With $p$ equal to 0, this distribution becomes Normal. With $p$ being 1 and 2, we get Poisson and Gamma distributions, respectively. To model the pure premiums as Poisson distributed Gammas, we set the parameter $p$ to a value between 1 and 2. More specifically, after evaluating various values of $p$ though maximum likelihood estimation via \texttt{tweedie.profile()}, a $p$ of 1.5 was chosen for this model. The corresponding CDF for the Tweedie with power parameter $1 < p < 2$ is
+
+\[
+    P_{\theta, \sigma^2}(A)
+    =
+    \int_{0}^{y} 
+        \exp    
+            \left[ 
+                \frac{\theta \cdot z - \frac{\alpha - 1}{\alpha} \left( \frac{\theta}{\alpha - 1} \right)^\alpha}{\sigma^2}  
+            \right]
+        \cdot \nu_\lambda (dz)
+\]
+
+\noindent where $\alpha = \frac{p - 2}{p - 1}$ and $\nu_\lambda$ is some finite measure \cite{wikipedia_tweedie}. 
+
+The systematic component of the model we use can be written as 
+
+\[
+    \eta_i = \beta_0 + \beta_1 x_1 + ... + \beta_{k} x_k
+\]
+
+and the log link function is used to connect the domain of the covariates to the domain of the possible pure premium values. Hence, the model predicts the conditional mean
+
+\[
+    \log(\mu_i) = \eta_i ~~ \rightarrow ~~ \mu_i = \exp(\eta_i)
+\]
+
+We compare this to the baseline Multiple Linear Regression framework, where the systematic component is the same, but we assume a Normal distribution of data and use an identity link function.
+
+R \cite{r} is used for the modeling.
+
+\subsection*{Evaluation}
+
+Because the Tweedie distribution is not symmetrical, standard mean square error inflates the error on the tails of the Tweedie model \cite{sklearn_tweedie_deviance}. So, Tweedie deviance is used to measure error instead. However, mean square error and Tweedie deviance measure different things, they can only be used to compare various parameterizations of their respective models. 
+% Instead, we must use the deviance of the Tweedie distribution. Deviance is defined as 
+
+% \[
+%     D = 2[\ell(saturated) - \ell(fitted)]
+% \]
+
+% \noindent or in other words, twice the difference between a saturated model's log likelihood versus the current fitted model's log likelihood. A saturated model is defined as a model with as many parameters as observations meaning that the model perfectly fits the data.
+
+% The formula for the Tweedie deviance with $1 < p < 2$ is
+
+% \[
+%     D
+%     =
+%     2 
+%     \left[
+%         \frac{\max(y_i, 0)^{2 - p}}{(1 - p)(2 - p)}
+%         -
+%         \frac{y_i \hat{y}_i^{1 - p}}{1 - p}
+%         +
+%         \frac{\hat{y}_i^{2 - p}}{2 - p}
+%     \right]
+% \]
+
+% \noindent where $p$ is the chosen power parameter.
+
+% It is important to note that mean square error is actually a special case of deviance, when the distribution fitted is Normal. While deviance may in itself be a good fit for evaluating models, insurance applications make one more addition to evaluation metrics by performing groupwise metrics. Individual predictions are not necessarily a good target because single individuals may have exceedingly large claims while the vast majority of individuals have zero claims \cite{goldburd2020glm}. So, by performing groupwise comparisons we can evaluate the model on a subset of the population. The metric used is exposure weighted deviance, which is the sum of the deviances of the group divided by the total exposure of the group, formulated as
+
+% \[
+%     \text{EWD}_g = \frac{\sum \text{deviance}_g}{\sum \text{exposure}_g}
+% \]
+
+% \noindent where $g$ indicates the group which exposure weighted deviance is calculated. This metric is specifically used because policies with longer exposures have less variance and thus are more reliable than those with shorter exposures. Naturally, because mean square error is a special case of deviance, we can apply the same exposure weighting to the mean square errors of various groups. 
+
+To compare the Tweedie and Multiple Linear Regression models, we directly compare the estimated groupwise pure premiums from the models to the ground truth. We define the observed to predicted ratio as 
+
+\[
+    OP = \frac{\text{Observed Pure Premium}}{\text{Predicted Pure Premium}}
+\]
+
+\noindent in order to compare the models. An OP ratio greater than one signifies that the model underpredicts the pure premium, and an OP ratio less than one means the model overpredicts the pure premium. 
+
+\subsection*{Inference}
+
+Unlike standard Multiple Linear Regression, where the conditional mean of the predicted value is linear in relation to the estimated coefficients, the Tweedie model's conditional mean is linear in the log of the conditional mean, meaning that each unit increase in a parameter is a multiplicative increase in the predicted pure premium value.
+
+\section*{Results}
+
+\subsection*{Estimated Coefficients}
+
+We fit Tweedie and Multiple Linear Regression models to estimate the pure premium using the variables \texttt{DrivAge}, \texttt{VehPower}, \texttt{VehAge}, \texttt{VehGas}, \texttt{Density}, and \texttt{BonusMalus}. Each observation was weighted by its exposure \cite{goldburd2020glm}, making lower exposure observations less influential to the model. The parameter estimates for each model are in the table below.
+
+\begin{table}[H]
+    \centering
+    \caption{Regression coefficient estimates and Tweedie premium multipliers.}
+    \label{tab:coefficients}
+    \begin{tabular}{lrrr}
+        \hline
+        Parameter & Tweedie ($\hat{\beta}$)
+                  & Tweedie ($e^{\hat{\beta}}$) & MLR ($\hat{\beta}$) \\
+        \hline
+        Intercept             & 2.398     & 11.001152 & -346.5 \\
+        \texttt{DrivAge}       & 0.007928  & 1.007960  & 1.415 \\
+        \texttt{VehPower}      & 0.05577   & 1.057354  & 7.902 \\
+        \texttt{VehAge}        & -0.01965  & 0.980542  & -1.835 \\
+        \texttt{VehGasRegular} & -0.1554   & 0.856073  & -19.31 \\
+        \texttt{Density}       & $9.713 \times 10^{-6}$
+                              & 1.000010 & $8.392 \times 10^{-4}$ \\
+        \texttt{BonusMalus}    & 0.03263   & 1.033168  & 6.757 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+The estimated MLR coefficients are interpreted as an estimated increase in pure premium for a unit increase in $\beta_i$ while holding all other variables constant. The \texttt{VehGasRegular} parameter is an indicator, meaning that the intercept of the model shifts by this amount relative to a diesel vehicle. 
+
+The estimated Tweedie coefficients are interpreted slightly differently. Since we use a log link function, $e^{\hat{\beta}}$ is interpreted as a multiplicative increase in the pure premium. For example, for every year older a driver is, we expect the pure premium to increase by 1.008305 times. 
+
+For the most part, both models tend to agree on what risk factors increase and decrease pure premium. In the Tweedie model, \texttt{VehPower} and \texttt{BonusMalus} are both the largest multiplicative factors, while in MLR, they are the two largest predictors that additively increase expected pure premium. Also, both models agree that Diesel fuel vehicles have larger pure premiums, because the multiplicative factor for regular fuel in the Tweedie model is the smallest multiplicative factor while in MLR it is the largest decrease in expected pure premium.
+
+\subsection*{Model Comparison}
+
+Next, we evaluate the models on their performance on estimating pure premium on unseen insurance policies from the held out part of the dataset. The models are evaluated on their ability to predict groupwide pure premiums, as well as the global average pure premium. A small subset of groups is chosen to compare the models against. 
+
+For the entire testing population, the Tweedie GLM seems to overpredict pure premium by 0.6\% as compared to the MLR model. Overall, the Tweedie GLM seems to "overshoot" its predictions. For \texttt{Driver Age}, the model overpredicts everyone except for drivers age 26-40. For drivers in a specific area, the model overpredicts everyone except drivers 18-25 in rural areas. \texttt{Fuel Type} yields more overpredictions. The prediction group with the largest outlier is \texttt{Driver Classification}. Poor drivers average pure premium is significantly overpredicted, having the expected pure premium be \$3800.13 vs an observed of \$667.82. The population density is also overpredicted except for medium population density which is underpredicted. The most notable result would be in the 41-65 age group, which consists of 51\% of the population. Predicted results are extremely close to the actual results, yielding a small underprediction. Furthermove, the lowest predicted pure premium that the Tweedie GLM output was 14.93.
+
+In comparison, the MLR model seems to average all groups slightly better. It seems to struggle to significantly over or underpredict unlike the Tweedie model. As compared the poor driver prediction that the Tweedie model had, the MLR model only slightly overpredicted the expected pure premium. A notable issue that the MLR model has is the prediction of 25 negative pure premiums, which is physically impossible. The most negative prediction was -\$90.80, being a significant underprediction. This is one of the major flaws of the MLR model, as pure premiums can only be positive.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Pure premium calibration by policy group in the test set.}
+    \label{tab:group-calibration}
+    \begin{tabular}{@{}lrrrrrr@{}}
+        \toprule
+        & & & \multicolumn{2}{c}{Tweedie GLM}
+            & \multicolumn{2}{c}{MLR} \\
+        \cmidrule(lr){4-5}\cmidrule(l){6-7}
+        Policy group & \shortstack{(\%) Population} & Observed
+            & Predicted & O/P & Predicted & O/P \\
+        \midrule
+        \textbf{All policies} & 100.000 & 134.27 & 139.17 & 0.965 & 138.32 & 0.971 \\
+        \addlinespace
+        \multicolumn{7}{@{}l}{\textit{Driver age}} \\
+        18--25 &  4.553 & 302.70 & 280.40 & 1.080 & 293.18 & 1.032 \\
+        26--40 & 31.437 & 123.78 & 151.32 & 0.818 & 153.27 & 0.808 \\
+        41--65 & 51.582 & 125.40 & 121.83 & 1.029 & 117.09 & 1.071 \\
+        66--81 & 11.137 & 141.00 & 128.68 & 1.096 & 131.00 & 1.076 \\
+        \addlinespace
+        \multicolumn{7}{@{}l}{\textit{Driver age and area}} \\
+        18--25, rural &  3.038 & 314.85 & 271.68 & 1.159 & 288.54 & 1.091 \\
+        18--25, urban &  0.202 & 344.52 & 367.56 & 0.937 & 331.87 & 1.038 \\
+        41--65, rural & 35.709 & 102.21 & 114.92 & 0.889 & 111.08 & 0.920 \\
+        41--65, urban &  3.152 & 144.98 & 167.46 & 0.866 & 152.82 & 0.949 \\
+        \addlinespace
+        \multicolumn{7}{@{}l}{\textit{Fuel type}} \\
+        Gas    & 52.446 & 127.54 & 130.40 & 0.978 & 130.68 & 0.976 \\
+        Diesel & 47.554 & 141.70 & 148.84 & 0.952 & 146.74 & 0.966 \\
+        \addlinespace
+        \multicolumn{7}{@{}l}{\textit{Driver classification}} \\
+        Good    & 97.264 & 123.26 &   127.01 & 0.970 & 129.85 & 0.949 \\
+        Average &  2.709 & 524.57 &   539.35 & 0.973 & 435.29 & 1.205 \\
+        Poor    &  0.027 & 667.82 & 3,800.13 & 0.176 & 833.47 & 0.801 \\
+        \addlinespace
+        \multicolumn{7}{@{}l}{\textit{Population density}} \\
+        Low    & 68.679 & 115.11 & 129.85 & 0.886 & 130.05 & 0.885 \\
+        Medium & 25.126 & 174.94 & 152.51 & 1.147 & 151.88 & 1.152 \\
+        High   &  6.195 & 181.77 & 188.31 & 0.965 & 174.95 & 1.039 \\
+        \bottomrule
+    
+    \end{tabular}
+\end{table}
+
+\section*{Tweedie Specifics}
+
+Because the Tweedie GLM models Poisson distributed Gammas, using the function \texttt{tweedie\_lambda()} we can recover the parameter $\lambda$ from the Poisson distribution using the formula
+\[
+    \lambda = \frac{\mu^{2-p}}{\phi(2-p)}
+\]
+
+We can use this lambda parameter to find the probability of no claims ($P(X = 0)$, where X is the number of claims that occur) for a specific policy. For the entire testing set, we find the average probability of no claims being .9630, and the average predicted probability of no claims in the testing set being .9635. These two averages are very close, showing that the model tends to accurately profile the risk of policies. 
+
+\begin{table}[H]
+    \centering
+    \caption{Observed and Tweedie-predicted no-claim probabilities by policy group in the test set.}
+    \label{tab:no-claim-calibration}
+    \begin{tabular}{@{}lrr@{}}
+        \toprule
+        Policy group & Observed & Predicted \\
+        \midrule
+        \textbf{All policies} & 0.9630 & 0.9635 \\
+        \addlinespace
+        \multicolumn{3}{@{}l}{\textit{Driver age}} \\
+        18--25 & 0.9448 & 0.9587 \\
+        26--40 & 0.9663 & 0.9658 \\
+        41--65 & 0.9632 & 0.9641 \\
+        66--81 & 0.9609 & 0.9562 \\
+        \addlinespace
+        \multicolumn{3}{@{}l}{\textit{Driver age and area}} \\
+        18--25, rural & 0.9502 & 0.9581 \\
+        18--25, urban & 0.9244 & 0.9595 \\
+        41--65, rural & 0.9658 & 0.9634 \\
+        41--65, urban & 0.9586 & 0.9651 \\
+        \addlinespace
+        \multicolumn{3}{@{}l}{\textit{Fuel type}} \\
+        Gas    & 0.9638 & 0.9637 \\
+        Diesel & 0.9622 & 0.9633 \\
+        \addlinespace
+        \multicolumn{3}{@{}l}{\textit{Driver classification}} \\
+        Good    & 0.9649 & 0.9640 \\
+        Average & 0.9191 & 0.9514 \\
+        Poor    & 0.8444 & 0.8577 \\
+        \addlinespace
+        \multicolumn{3}{@{}l}{\textit{Population density}} \\
+        Low    & 0.9660 & 0.9628 \\
+        Medium & 0.9577 & 0.9650 \\
+        High   & 0.9560 & 0.9644 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+For most groups, the average predicted probability of no claims is within 1 percent of the true probability, which shows that the Tweedie can properly model the probabilities of claims actually occurring.
+
+\subsection*{Tweedie Prediction Visualization}
+
+In this section, we visualize how the predictions for a single policyholder change as we adjust individual values of the predictors in their policy. 
+
+As seen by the coefficients in the earlier table, the positive or negative increase in pure premium for a randomly selected policyholder in the test set is consistent with the parameter estimates. We see the age of a driver has a positive and almost linear relationship with pure premium, and so does vehicle power. Diesel fuel increases pure premium as well. The only factor that actually decreases pure premium is the age of a driver's vehicle, which makes sense, as vehicles depreciate over time, losing value. BonusMalus is the interesting graph, as it is consistent with the definitions of good, average and poor drivers. Good drivers ($ 50 \leq BM < 100$) have virtually no expected increase on pure premium, average drivers ($100 \leq BM < 150$) have a mild increase on pure premium, and poor drivers ($150 \leq BM < 300$) have a significant increase in pure premium, raising the policy expected pure premium from roughly \$1,700 to beyond \$20,000. This is also one explanation for why the model overpredicts pure premium for poor drivers. 
+
+\begin{figure}[H]
+    \centering
+
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/driver_age.png}
+        \caption{Driver age}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/vehicle_age.png}
+        \caption{Vehicle age}
+    \end{subfigure}
+
+    \par\medskip
+
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/vehicle_gas.png}
+        \caption{Fuel type}
+    \end{subfigure}\hfill
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/vehicle_power.png}
+        \caption{Vehicle power}
+    \end{subfigure}
+
+    \par\medskip
+
+    \begin{subfigure}[t]{0.48\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{figs/bonus_malus.png}
+        \caption{BonusMalus}
+    \end{subfigure}
+
+    \caption{Predicted pure premium by rating factor.}
+    \label{fig:pure-premium-rating-factors}
+\end{figure}
+
+
+\section*{Conclusion}
+
+Overall, both the MLR model and the Tweedie GLM both do a good job of modeling average pure premium for a group of policyholders. The group wise predicted averages of the MLR model tend to be closer to the true averages of the groups than the Tweedie model, but the MLR model has some limitations that make it unsuitable for the data. First, the MLR model made negative predictions, which are impossible. Then, it is unable to give predictions for the actual probability of a claim occurring. On the contrary, the probabilities that the Tweedie GLM produces are relatively accurate, and provide an idea of how likely a policyholder is to actually have a claim.
+
+We believe that the portion of significant outliers in the data affected the Tweedie GLM disproportionately compared to the MLR model, as specifically including \texttt{BomusMalus} in the model as a predictor significantly changes all the other predictors because it is a direct measure of a driver's ability. Policyholders with larger \texttt{BonusMalus} generally had significantly larger claims under their policies, skewing results. This is in contrast to the MLR model which seemed to handle outliers a bit better as the average predictions were closer to the true observations. 
+
+
+
+\newpage
+\bibliography{refs}
+
+\end{document}

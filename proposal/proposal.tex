@@ -1,0 +1,48 @@
+\documentclass{article}
+\usepackage{hyperref}
+
+\title{Project 2 Proposal}
+\author{Evan Farnsworth}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section*{Research Question}
+
+The goal of this project is to use a Tweedie GLM to predict the total cost of all auto insurance claims in a year. The Tweedie distribution is uniquely suited to this problem because it can estimate both the expected claim frequency and the expected individual cost of a claim at the same time, unlike other methods which may involve ensemble models. More specifically, the Tweedie distribution with a power parameter between 1 and 2 is a Poisson-Gamma mixture, with the unique point mass at 0, making it useful for modeling insurance claims.
+
+\section*{Data}
+
+The French Motorist dataset will be used for this project \href{https://huggingface.co/datasets/mabilton/fremtpl2}{freMTPL2}. It consists of categorical and quantitative variables. 
+
+The main variables to be used are:
+
+\begin{itemize}
+    \item Exposure - Length in years of a driver's policy. Ranges from 0 to 1.
+    \item ClaimNB - Number of claims during the exposure period.
+    \item VehPower - Vehicle power as an ordinal integer.
+    \item VehAge - Integer age of vehicle.
+    \item DrivAge - Integer age of driver.
+    \item BonusMalus - A Bonus Malus factor that indicates the favor that the driver has.
+    \item VehGas - The fuel type of the vehicle.
+    \item Area - Population density category where the driver lives.
+    \item Density - Number of inhabitants per square mile where the driver lives.
+    \item Region - Region in France where the driver lives.
+    \item ClaimAmount - The cost of each claim of a driver
+
+\end{itemize}
+
+\section*{Model}
+The model to be used is a Tweedie GLM. The model will use a combination of the variables from the dataset to predict the total cost of all claims in a year such that the AIC and MSE/RMSE are jointly minimized. 
+
+\section*{Proposed Extension}
+A Tweedie GLM is an extension of linear regression. 
+
+\section*{Analysis Plan}
+The data is messy. Some claims are missing data, as in they state that the claim number is >0 but have no corresponding claims. Those will most likely be removed.
+
+To analyze the model, AIC will be used to determine the correct subset of parameters, as well as plots to actually view the data and the fits of the model, to validate whether the model is actually doing something useful.
+
+\end{document}

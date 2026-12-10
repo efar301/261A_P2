@@ -1,0 +1,33 @@
+\begin{thebibliography}{1}
+
+\bibitem{casdatasets}
+Christophe Dutang and Arthur Charpentier.
+\newblock {\em {CASdatasets}: Insurance Datasets}, 2026.
+\newblock R package version 1.2-1. Includes the {freMTPL2freq} and {freMTPL2sev} datasets.
+
+\bibitem{goldburd2020glm}
+Mark Goldburd, Anand Khare, Dan Tevet, and Dmitriy Guller.
+\newblock {\em Generalized Linear Models for Insurance Rating}.
+\newblock Number~5 in {CAS} Monograph Series. Casualty Actuarial Society, 2nd edition, 2020.
+
+\bibitem{r}
+{R Core Team}.
+\newblock {\em {R}: A Language and Environment for Statistical Computing}.
+\newblock R Foundation for Statistical Computing, Vienna, Austria, 2026.
+
+\bibitem{sklearn_tweedie_deviance}
+{scikit-learn developers}.
+\newblock Metrics and scoring: quantifying the quality of predictions — mean tweedie deviance.
+
+\bibitem{tweedie_distribution}
+{Statistics How To}.
+\newblock {Tweedie} distribution: Definition and examples.
+\newblock Accessed November 23, 2026.
+
+\bibitem{wikipedia_tweedie}
+{Wikipedia contributors}.
+\newblock {Tweedie} distribution.
+\newblock Wikipedia, The Free Encyclopedia, October 2026.
+\newblock Revision of October 9, 2026. Accessed November 23, 2026.
+
+\end{thebibliography}
