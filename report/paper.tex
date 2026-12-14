@@ -122,7 +122,7 @@ and the log link function is used to connect the domain of the covariates to the
     \log(\mu_i) = \eta_i ~~ \rightarrow ~~ \mu_i = \exp(\eta_i)
 \]
 
-We compare this to the baseline Multiple Linear Regression framework, where the systematic component is the same, but we assume a Normal distribution of data and use an identity link function.
+We compare this to the baseline Multiple Linear Regression framework, where the systematic component is the same, but we assume a Normal distribution of data and use an identity link function. The assumption of normality in errors is likely not met because we know Pure Premium is distributed as a Poisson distributed Gammas.
 
 R \cite{r} is used for the modeling.
 
